@@ -1,4 +1,4 @@
-name: matchbot tests
+name: Build MatchBot APK
 
 on:
   push:
@@ -6,23 +6,49 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.11'
 
       - name: Unpack matchbot
-        run: unzip -q .github/workflows/matchbot.zip -d "$RUNNER_TEMP"
+        run: |
+          unzip -q .github/workflows/matchbot.zip -d ./matchbot_src
+          ls -la ./matchbot_src/matchbot
 
-      - name: Install dependencies
-        run: python -m pip install "numpy>=1.26" "opencv-python-headless>=4.8"
+      - name: Install dependencies & Run tests
+        working-directory: ./matchbot_src/matchbot
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26" "opencv-python-headless>=4.8"
+          python -m unittest discover -s tests -t . -v
 
-      - name: Run tests
-        working-directory: ${{ runner.temp }}/matchbot
-        run: python -m unittest discover -s tests -t . -v
+      - name: Install Buildozer & System Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev
+          pip3 install --upgrade buildozer cython==0.29.36
+
+      - name: Build APK with Buildozer
+        working-directory: ./matchbot_src/matchbot
+        run: |
+          # अगर पहले से buildozer.spec नहीं है, तो नई फ़ाइल बनाएं और requirements जोड़ें
+          if [ ! -f "buildozer.spec" ]; then
+            buildozer init
+            sed -i 's/title = My Application/title = MatchBot/' buildozer.spec
+            sed -i 's/package.name = myapp/package.name = matchbot/' buildozer.spec
+            sed -i 's/requirements = python3,kivy/requirements = python3,kivy,numpy,opencv/' buildozer.spec
+          fi
+          yes | buildozer -v android debug
+
+      - name: Upload APK Download Link
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchbot-debug-apk
+          path: ./matchbot_src/matchbot/bin/*.apk
