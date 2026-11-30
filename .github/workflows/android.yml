@@ -1,45 +1,86 @@
-name: Android build
+name: Unzip and Build APK
 
 on:
   push:
-  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
 
-      - name: Check Gradle project
-        id: gradle
-        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and Unzip Project
         run: |
-          wrapper=$(find . -name gradlew -type f -not -path './.git/*' | sort | head -n 1)
-          if [ -z "$wrapper" ]; then
-            echo "::error::gradlew not found. Files in this repository:"
-            git ls-files
+          # Repo में कहीं भी मौजूद पहली .zip फ़ाइल ढूंढें
+          ZIP_FILE=$(find . -name "*.zip" -not -path './.git/*' | head -n 1)
+          
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Error: Koi bhi .zip file nahi mili!"
             exit 1
           fi
-          echo "dir=$(dirname "$wrapper")" >> "$GITHUB_OUTPUT"
+          
+          echo "Unzipping: $ZIP_FILE"
+          mkdir -p ./extracted_app
+          unzip -o "$ZIP_FILE" -d ./extracted_app
+          
+          # अगर zip के अंदर एक और फोल्डर है, तो उसकी फाइलें बाहर निकालें
+          SUBDIR=$(find ./extracted_app -mindepth 1 -maxdepth 1 -type d)
+          if [ $(echo "$SUBDIR" | wc -l) -eq 1 ] && [ ! -f "./extracted_app/package.json" ] && [ ! -f "./extracted_app/index.html" ]; then
+            mv "$SUBDIR"/* ./extracted_app/
+          fi
+          
+          echo "Extracted files:"
+          ls -la ./extracted_app
 
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
+          node-version: '20'
 
-      - name: Build debug APK
-        working-directory: ${{ steps.gradle.outputs.dir }}
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build Android APK
+        working-directory: ./extracted_app
         run: |
+          # Case 1: अगर React/Vite प्रोजेक्ट (package.json) है
+          if [ -f "package.json" ]; then
+            npm install
+            npm run build
+            npm install @capacitor/core @capacitor/cli @capacitor/android
+            npx cap init "MatchBot" "com.ciwoo.matchbot" --web-dir dist || true
+            npx cap add android || true
+            npx cap sync android
+          # Case 2: अगर सिर्फ HTML/CSS/JS प्रोजेक्ट है (बिना package.json के)
+          elif [ -f "index.html" ]; then
+            mkdir -p www
+            cp -r *.html *.css *.js www/ 2>/dev/null || true
+            npm init -y
+            npm install @capacitor/core @capacitor/cli @capacitor/android
+            npx cap init "MatchBot" "com.ciwoo.matchbot" --web-dir www
+            npx cap add android
+            npx cap sync android
+          fi
+
+          # Gradlew ढूंढें और APK बनाएं
+          WRAPPER=$(find . -name gradlew -type f | head -n 1)
+          if [ -z "$WRAPPER" ]; then
+            echo "Error: gradlew nahi mila!"
+            exit 1
+          fi
+          cd "$(dirname "$WRAPPER")"
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Upload APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
-          name: debug-apk
-          path: '**/build/outputs/apk/**/*.apk'
-          if-no-files-found: error
+          name: app-debug
+          path: "**/app/build/outputs/apk/debug/app-debug.apk"
