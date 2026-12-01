@@ -20,11 +20,9 @@ jobs:
       - name: Unpack matchbot & Check files
         run: |
           unzip -q .github/workflows/matchbot.zip -d ./matchbot_src
-          # अगर अंदर सब-फ़ोल्डर है तो उसका पाथ पता करें
           APP_DIR=$(find ./matchbot_src -name "tests" -type d | head -n 1 | xargs dirname)
           if [ -z "$APP_DIR" ]; then APP_DIR="./matchbot_src"; fi
           echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
-          echo "=== Files inside $APP_DIR ==="
           ls -la "$APP_DIR"
 
       - name: Install dependencies & Run tests
@@ -42,12 +40,20 @@ jobs:
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev lld
           pip3 install --upgrade buildozer cython==0.29.36
 
+      - name: Pre-install Android SDK Build-Tools (Fix Aidl error)
+        run: |
+          mkdir -p ~/.buildozer/android/platform/android-sdk/cmdline-tools
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
+          unzip -q cmdline-tools.zip -d ~/.buildozer/android/platform/android-sdk/cmdline-tools
+          mv ~/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest
+          rm cmdline-tools.zip
+          yes | ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+          ls -la ~/.buildozer/android/platform/android-sdk/build-tools/33.0.2/aidl
+
       - name: Prepare main.py and Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
-          # अगर main.py नहीं है तो एक बेसिक Kivy launcher बनाएं ताकि APK क्रैश न हो
           if [ ! -f "main.py" ]; then
-            echo "Warning: main.py not found! Creating wrapper main.py..."
             cat << 'EOF' > main.py
           from kivy.app import App
           from kivy.uix.label import Label
@@ -70,7 +76,6 @@ jobs:
             sed -i 's/#android.accept_sdk_license = False/android.accept_sdk_license = True/' buildozer.spec
           fi
 
-          # बिना yes pipe के सीधा buildozer चलाएं ताकि असली एरर दिखे
           buildozer -v android debug
 
       - name: Upload APK Download Link
