@@ -38,17 +38,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev lld
-          pip3 install --upgrade buildozer cython==0.29.36
+          pip3 install --upgrade git+https://github.com/kivy/buildozer.git cython==0.29.36
 
-      - name: Pre-install Android SDK Build-Tools (Fix Aidl error)
+      - name: Pre-install Android SDK & Fix sdkmanager path
         run: |
-          mkdir -p ~/.buildozer/android/platform/android-sdk/cmdline-tools
+          SDK_DIR="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
-          unzip -q cmdline-tools.zip -d ~/.buildozer/android/platform/android-sdk/cmdline-tools
-          mv ~/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest
+          unzip -q cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
           rm cmdline-tools.zip
-          yes | ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;33.0.2"
-          ls -la ~/.buildozer/android/platform/android-sdk/build-tools/33.0.2/aidl
+
+          # Buildozer के पुराने path चेक के लिए tools लिंक बनाएं
+          ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools"
+
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+          ls -la "$SDK_DIR/tools/bin/sdkmanager"
 
       - name: Prepare main.py and Build APK
         working-directory: ${{ env.APP_DIR }}
@@ -74,6 +79,7 @@ jobs:
             sed -i 's/requirements = python3,kivy/requirements = python3,kivy,numpy/' buildozer.spec
             sed -i 's/#log_level = 2/log_level = 2/' buildozer.spec
             sed -i 's/#android.accept_sdk_license = False/android.accept_sdk_license = True/' buildozer.spec
+            sed -i 's/# android.skip_update = False/android.skip_update = True/' buildozer.spec
           fi
 
           buildozer -v android debug
